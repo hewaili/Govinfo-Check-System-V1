@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{% block title %}首页{% endblock %}
+
+{% block content %}
+<div class="layui-row layui-col-space15">
+    <div class="layui-col-md8">
+        <div class="layui-card">
+            <div class="layui-card-header">
+                <i class="layui-icon layui-icon-list"></i> 最新舆情报告
+            </div>
+            <div class="layui-card-body">
+                <table class="layui-table" lay-skin="line">
+                    <colgroup>
+                        <col width="150">
+                        <col>
+                        <col width="200">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>来源</th>
+                            <th>标题</th>
+                            <th>采集时间</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for news in latest_news %}
+                        <tr>
+                            <td>{{ news.source or '未知' }}</td>
+                            <td><a href="{{ news.url }}" target="_blank" title="{{ news.title }}">{{ news.title }}</a></td>
+                            <td>{{ news.created_at }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="3" style="text-align: center;">暂无数据</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+        <!-- 来源分布图表 -->
+        <div class="layui-card" style="margin-top: 15px;">
+             <div class="layui-card-header">
+                <i class="layui-icon layui-icon-chart"></i> 数据来源分布
+             </div>
+             <div class="layui-card-body">
+                 <div id="sourceChart" style="width: 100%; height: 350px;"></div>
+             </div>
+        </div>
+    </div>
+    
+    <div class="layui-col-md4">
+        <div class="layui-card">
+            <div class="layui-card-header">
+                <i class="layui-icon layui-icon-console"></i> 数据统计
+            </div>
+            <div class="layui-card-body">
+                <div class="layui-carousel" id="dataChart" style="width: 100%; height: 200px; border-radius: 4px;">
+                     <div carousel-item>
+                        <div style="background-color: #009688; color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: center;">
+                            <i class="layui-icon layui-icon-form" style="font-size: 50px; margin-bottom: 10px;"></i>
+                            <h3>总采集数据</h3>
+                            <h2 style="font-size: 36px;">{{ total_count }}</h2>
+                        </div>
+                         <div style="background-color: #1E9FFF; color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: center;">
+                            <i class="layui-icon layui-icon-search" style="font-size: 50px; margin-bottom: 10px;"></i>
+                            <h3>深度采集数量</h3>
+                            <h2 style="font-size: 36px;">{{ deep_crawled_count }}</h2>
+                        </div>
+                     </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="layui-card">
+            <div class="layui-card-header">
+                <i class="layui-icon layui-icon-speaker"></i> 系统公告
+            </div>
+            <div class="layui-card-body" style="min-height: 150px;">
+                <p>欢迎使用政企智能舆情分析报告生成智能体应用系统。</p>
+                <hr>
+                <p>系统功能已升级：</p>
+                <ul>
+                    <li>1. 支持多页数据采集与自定义数量</li>
+                    <li>2. 支持深度内容采集与本地存储</li>
+                    <li>3. 提供数据导出与可视化分析</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script>
+layui.use(['carousel'], function(){
+  var carousel = layui.carousel;
+  
+  //常规轮播
+  carousel.render({
+    elem: '#dataChart'
+    ,width: '100%'
+    ,height: '200px'
+    ,arrow: 'hover'
+    ,anim: 'fade'
+  });
+});
+
+// ECharts
+var chartDom = document.getElementById('sourceChart');
+var myChart = echarts.init(chartDom);
+var option;
+
+option = {
+  tooltip: {
+    trigger: 'item'
+  },
+  legend: {
+    orient: 'vertical',
+    left: 'left'
+  },
+  series: [
+    {
+      name: '来源分布',
+      type: 'pie',
+      radius: '50%',
+      data: [
+        {% for i in range(source_labels|length) %}
+        { value: {{ source_data[i] }}, name: '{{ source_labels[i] }}' },
+        {% endfor %}
+      ],
+      emphasis: {
+        itemStyle: {
+          shadowBlur: 10,
+          shadowOffsetX: 0,
+          shadowColor: 'rgba(0, 0, 0, 0.5)'
+        }
+      }
+    }
+  ]
+};
+
+option && myChart.setOption(option);
+
+// Resize chart on window resize
+window.addEventListener('resize', function() {
+    myChart.resize();
+});
+</script>
+{% endblock %}

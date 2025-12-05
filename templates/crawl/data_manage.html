@@ -1,0 +1,639 @@
+{% extends "admin/base.html" %}
+
+{% block title %}数据仓库{% endblock %}
+
+{% block content %}
+<div class="layui-container" style="margin-top: 20px;">
+    <div class="layui-card">
+        <div class="layui-card-header">
+            <h2>数据仓库</h2>
+        </div>
+        <div class="layui-card-body">
+            <!-- 搜索栏 -->
+            <form class="layui-form" style="margin-bottom: 20px;" onsubmit="return false;">
+                <div class="layui-form-item">
+                    <div class="layui-inline">
+                        <div class="layui-input-inline" style="width: 250px;">
+                            <input type="text" name="keyword" id="keyword" placeholder="搜索标题或来源" autocomplete="off" class="layui-input">
+                        </div>
+                        <button class="layui-btn layui-btn-warm" lay-submit lay-filter="search">
+                            <i class="layui-icon layui-icon-search"></i> 搜索
+                        </button>
+                    </div>
+                    
+                    <div class="layui-inline" style="margin-left: 20px;">
+                        <div class="layui-btn-group">
+                            <button class="layui-btn layui-btn-danger" id="batchDel" type="button">
+                                <i class="layui-icon layui-icon-delete"></i> 批量删除
+                            </button>
+                            <button class="layui-btn layui-btn-normal" id="exportBtn" type="button">
+                                <i class="layui-icon layui-icon-export"></i> 导出数据
+                            </button>
+                            <button class="layui-btn layui-btn-warm" id="batchDeepCrawl" type="button">
+                                <i class="layui-icon layui-icon-engine"></i> 批量深度采集
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            <!-- 结果展示区（表格列表） -->
+            <table class="layui-table" lay-skin="line">
+                <colgroup>
+                    <col width="50">
+                    <col width="80">
+                    <col>
+                    <col width="150">
+                    <col width="100">
+                    <col width="180">
+                    <col width="250">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" id="selectAll" lay-ignore></th>
+                        <th class="sortable" data-field="id" data-order="desc" style="cursor: pointer;">ID <i class="layui-icon layui-icon-triangle-d" style="font-size: 12px; color: #999;"></i></th>
+                        <th>标题</th>
+                        <th>来源</th>
+                        <th>深度采集</th>
+                        <th class="sortable" data-field="created_at" data-order="desc" style="cursor: pointer;">采集时间 <i class="layui-icon layui-icon-triangle-d" style="font-size: 12px; color: #333;"></i></th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                    <!-- 表格行将在这里动态生成 -->
+                </tbody>
+            </table>
+
+            <div id="emptyData" style="text-align: center; padding: 50px; color: #999; display: none;">暂无数据</div>
+            
+            <!-- 分页容器 -->
+            <div id="pageContainer" style="text-align: center; margin-top: 20px;"></div>
+        </div>
+    </div>
+</div>
+
+<!-- 详情弹窗模板 -->
+<div id="detailView" style="display: none; padding: 20px;">
+    <h3 id="detailTitle" style="text-align: center; margin-bottom: 10px;"></h3>
+    <div style="color: #999; text-align: center; margin-bottom: 20px;">
+        来源：<span id="detailSource"></span> &nbsp;&nbsp;
+        采集时间：<span id="detailTime"></span>
+    </div>
+    <div class="layui-row">
+        <div class="layui-col-md12">
+            <fieldset class="layui-elem-field layui-field-title">
+                <legend>正文内容</legend>
+            </fieldset>
+            <div id="detailContent" style="padding: 10px; line-height: 1.8; background: #f2f2f2; min-height: 200px; white-space: pre-wrap;"></div>
+        </div>
+    </div>
+    <div style="text-align: center; margin-top: 20px;">
+        <a id="detailUrl" href="#" target="_blank" class="layui-btn layui-btn-normal">访问原文</a>
+        <button class="layui-btn layui-bg-purple ai-analysis-btn" style="margin-left: 10px;">AI分析</button>
+    </div>
+</div>
+
+<!-- 绑定规则弹窗模板 -->
+<div id="bindRuleView" style="display: none; padding: 20px;">
+    <div style="margin-bottom: 15px;">
+        <form class="layui-form" onsubmit="return false;">
+            <div class="layui-form-item">
+                <label class="layui-form-label" style="width: 60px;">规则</label>
+                <div class="layui-input-inline" style="width: 200px;">
+                    <select id="ruleSelect" lay-search>
+                        <option value="">请选择或搜索规则</option>
+                    </select>
+                </div>
+                <div class="layui-input-inline" style="width: 80px;">
+                    <button class="layui-btn layui-btn-sm layui-btn-normal" id="addBindingBtn">添加绑定</button>
+                </div>
+            </div>
+        </form>
+    </div>
+    
+    <table class="layui-table" lay-skin="line">
+        <colgroup>
+            <col>
+            <col width="100">
+        </colgroup>
+        <thead>
+            <tr>
+                <th>已绑定规则 (按优先级尝试)</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody id="bindingTableBody">
+            <!-- Bindings here -->
+        </tbody>
+    </table>
+    <div style="padding: 10px; color: #666; font-size: 12px;">
+        <i class="layui-icon layui-icon-tips"></i> 采集时将优先尝试绑定的规则，若失败则尝试默认规则，最后使用通用采集。
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+layui.use(['laypage', 'form', 'layer', 'jquery'], function(){
+    var laypage = layui.laypage;
+    var form = layui.form;
+    var layer = layui.layer;
+    var $ = layui.jquery;
+
+    var currentLimit = 10;
+    var currentKeyword = '';
+    var currentSortField = 'created_at';
+    var currentSortOrder = 'desc';
+    var allData = {}; // Store current page data map by id
+
+    // 全选功能
+    $('#selectAll').change(function() {
+        var isChecked = $(this).prop('checked');
+        $('.news-checkbox').prop('checked', isChecked);
+    });
+
+    // 排序功能
+    $('.sortable').click(function(){
+        var field = $(this).data('field');
+        var order = $(this).data('order');
+        
+        // 切换排序方向
+        if (currentSortField === field) {
+            currentSortOrder = (currentSortOrder === 'desc' ? 'asc' : 'desc');
+        } else {
+            currentSortField = field;
+            currentSortOrder = 'desc'; // 默认降序
+        }
+        
+        // 更新UI图标
+        $('.sortable i').css('color', '#999').removeClass('layui-icon-triangle-d layui-icon-triangle-u').addClass('layui-icon-triangle-d');
+        $(this).find('i').css('color', '#333').removeClass('layui-icon-triangle-d layui-icon-triangle-u').addClass(currentSortOrder === 'desc' ? 'layui-icon-triangle-d' : 'layui-icon-triangle-u');
+        
+        // 更新data-order属性
+        $(this).data('order', currentSortOrder);
+        
+        loadData(1, currentLimit);
+    });
+
+    // 加载数据
+    function loadData(page, limit) {
+        $('#selectAll').prop('checked', false); // 重置全选状态
+        var loading = layer.load(2);
+        $.ajax({
+            url: '/crawl/api/news/list',
+            type: 'GET',
+            data: {
+                page: page,
+                limit: limit,
+                keyword: currentKeyword,
+                sort: currentSortField,
+                order: currentSortOrder
+            },
+            success: function(res) {
+                layer.close(loading);
+                if (res.code === 0) {
+                    renderTable(res.data);
+                    
+                    // 渲染分页
+                    laypage.render({
+                        elem: 'pageContainer',
+                        count: res.count,
+                        limit: limit,
+                        curr: page,
+                        limits: [10, 20, 50],
+                        layout: ['count', 'prev', 'page', 'next', 'limit', 'skip'],
+                        jump: function(obj, first){
+                            if(!first){
+                                currentLimit = obj.limit;
+                                loadData(obj.curr, obj.limit);
+                            }
+                        }
+                    });
+                    
+                    if (res.count === 0) {
+                        $('#emptyData').show();
+                        $('#tableBody').empty(); // Clear table if no data
+                    } else {
+                        $('#emptyData').hide();
+                    }
+                } else {
+                    layer.msg('加载失败: ' + res.msg, {icon: 2});
+                }
+            },
+            error: function() {
+                layer.close(loading);
+                layer.msg('请求异常', {icon: 2});
+            }
+        });
+    }
+
+    // 渲染表格
+    function renderTable(data) {
+        var tbody = $('#tableBody');
+        tbody.empty();
+        allData = {};
+
+        layui.each(data, function(index, item){
+            allData[item.id] = item;
+            
+            var deepCrawlBadge = item.is_deep_crawled 
+                ? '<span class="layui-badge layui-bg-green">是</span>' 
+                : '<span class="layui-badge layui-bg-gray">否</span>';
+
+            // Add binding icon to source
+            var sourceHtml = `
+                ${item.source || '未知来源'} 
+                <i class="layui-icon layui-icon-set-sm bind-rule-btn" 
+                   data-source="${item.source}" 
+                   style="cursor: pointer; color: #1E9FFF; margin-left: 5px;" 
+                   title="绑定采集规则"></i>
+            `;
+
+            var trHtml = `
+                <tr>
+                    <td><input type="checkbox" class="news-checkbox" value="${item.id}" lay-ignore></td>
+                    <td>${item.id}</td>
+                    <td><a href="javascript:;" class="view-btn" data-id="${item.id}" style="color: #1E9FFF;">${item.title}</a></td>
+                    <td>${sourceHtml}</td>
+                    <td id="status-td-${item.id}">${deepCrawlBadge}</td>
+                    <td>${item.created_at || ''}</td>
+                    <td>
+                        <button class="layui-btn layui-btn-primary layui-btn-xs view-btn" data-id="${item.id}">预览</button>
+                        <button class="layui-btn layui-btn-warm layui-btn-xs deep-crawl-btn" data-id="${item.id}" data-url="${item.url}">采集</button>
+                        <button class="layui-btn layui-btn-danger layui-btn-xs del-btn" data-id="${item.id}">删除</button>
+                        <button class="layui-btn layui-btn-bg-purple layui-btn-xs ai-analysis-btn" data-id="${item.id}" style="background-color: #5fb878;">AI分析</button>
+                    </td>
+                </tr>
+            `;
+            tbody.append(trHtml);
+        });
+    }
+
+    // 初始加载
+    loadData(1, currentLimit);
+
+    // 搜索
+    form.on('submit(search)', function(data){
+        currentKeyword = data.field.keyword;
+        loadData(1, currentLimit);
+        return false;
+    });
+
+    // 查看详情
+    $(document).on('click', '.view-btn', function(){
+        var id = $(this).data('id');
+        var data = allData[id];
+        if(!data) return;
+
+        $('#detailTitle').text(data.title);
+        $('#detailSource').text(data.source);
+        $('#detailTime').text(data.created_at);
+        $('#detailContent').text(data.content || (data.is_deep_crawled ? '暂无内容' : '未进行深度采集'));
+        $('#detailUrl').attr('href', data.url);
+        
+        // 更新AI分析按钮的data-id
+        $('#detailView .ai-analysis-btn').attr('data-id', id);
+        
+        layer.open({
+            type: 1,
+            title: '新闻预览',
+            area: ['800px', '600px'],
+            shadeClose: true,
+            shade: 0,
+            zIndex: 19999999,
+            content: $('#detailView')
+        });
+    });
+
+    // 单个删除
+    $(document).on('click', '.del-btn', function(){
+        var id = $(this).data('id');
+        layer.confirm('确认删除该条数据吗？', function(index){
+            deleteNews([id], index);
+        });
+    });
+
+    // 深度采集
+    $(document).on('click', '.deep-crawl-btn', function(){
+        var btn = $(this);
+        var id = btn.data('id');
+        var url = btn.data('url');
+        
+        var originalText = btn.text();
+        // Show global loading instead of modifying button
+        var loading = layer.load(1, {shade: [0.1, '#fff']});
+        
+        $.ajax({
+            url: '/crawl/api/deep_crawl',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({url: url, id: id}),
+            success: function(res) {
+                layer.close(loading);
+                if (res.code === 200) {
+                    // 显示详情弹窗
+                    $('#detailTitle').text(allData[id].title);
+                    $('#detailSource').text(allData[id].source);
+                    $('#detailTime').text(allData[id].created_at);
+                    $('#detailContent').text(res.data.content);
+                    $('#detailUrl').attr('href', url);
+                    
+                    // 更新本地数据
+                    allData[id].content = res.data.content;
+
+                    // 更新AI分析按钮的data-id
+                    $('#detailView .ai-analysis-btn').attr('data-id', id);
+
+                    layer.open({
+                        type: 1,
+                        title: '深度采集结果 ' + (res.data.method === 'rule' ? '(规则采集)' : '(通用采集)'),
+                        area: ['800px', '600px'],
+                        content: $('#detailView'),
+                        btn: ['保存内容', '关闭'],
+                        shadeClose: true,
+                        shade: 0,
+                        zIndex: layer.zIndex,
+                        success: function(layero){
+                            layer.setTop(layero); 
+                            $('#detailUrl').attr('href', url);
+                        },
+                        yes: function(index, layero){
+                            saveContent(id, res.data.content, index, btn);
+                        }
+                    });
+                    
+                } else {
+                    layer.msg(res.msg, {icon: 2});
+                }
+            },
+            error: function() {
+                layer.close(loading);
+                layer.msg('请求失败', {icon: 2});
+            }
+        });
+    });
+
+    // 批量深度采集
+    $('#batchDeepCrawl').click(function(){
+        var ids = [];
+        $('.news-checkbox:checked').each(function(){
+            ids.push($(this).val());
+        });
+
+        if(ids.length === 0){
+            layer.msg('请选择要采集的数据');
+            return;
+        }
+
+        layer.confirm('确认对选中 ' + ids.length + ' 条数据进行深度采集吗？这将覆盖原有内容。', function(index){
+            layer.close(index);
+            var loading = layer.load(2, {shade: [0.3, '#fff']});
+            
+            $.ajax({
+                url: '/crawl/api/news/deep_crawl_batch',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ids: ids}),
+                success: function(res){
+                    layer.close(loading);
+                    if(res.code === 200){
+                        layer.alert(res.msg, {icon: 1}, function(idx){
+                            layer.close(idx);
+                            loadData(1, currentLimit); // 刷新页面
+                        });
+                    } else {
+                        layer.alert('采集失败: ' + res.msg, {icon: 2});
+                    }
+                },
+                error: function() {
+                    layer.close(loading);
+                    layer.msg('请求失败', {icon: 2});
+                }
+            });
+        });
+    });
+
+    // 监听访问原文点击
+    $(document).on('click', '#detailUrl', function(e){
+        var url = $(this).attr('href');
+        if(!url || url === '#' || url === 'javascript:;'){
+            e.preventDefault();
+            layer.msg('链接无效');
+            return false;
+        }
+    });
+    
+    // Handle AI Analysis Click
+    $(document).on('click', '.ai-analysis-btn', function() {
+        layer.msg('AI分析功能即将上线，敬请期待！', {icon: 6});
+    });
+
+    // 保存内容函数
+    function saveContent(id, content, layerIndex, btn) {
+        var loading = layer.load(2);
+        $.ajax({
+            url: '/crawl/api/news/update',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({id: id, content: content, is_deep_crawled: true}),
+            success: function(res){
+                layer.close(loading);
+                if(res.code === 200){
+                    layer.close(layerIndex);
+                    layer.msg('保存成功');
+                    
+                    // 更新UI状态
+                    // Correctly target the status badge in the table
+                    var badgeHtml = '<span class="layui-badge layui-bg-green">是</span>';
+                    $('#status-td-' + id).html(badgeHtml);
+                    
+                    // 更新本地数据状态
+                    if(allData[id]) {
+                        allData[id].is_deep_crawled = true;
+                    }
+                } else {
+                    layer.msg('保存失败: ' + res.msg);
+                }
+            },
+            error: function() {
+                layer.close(loading);
+                layer.msg('请求失败', {icon: 2});
+            }
+        });
+    }
+
+    // 批量删除
+    $('#batchDel').click(function(){
+        var ids = [];
+        $('.news-checkbox:checked').each(function(){
+            ids.push($(this).val());
+        });
+
+        if(ids.length === 0){
+            layer.msg('请选择要删除的数据');
+            return;
+        }
+
+        layer.confirm('确认删除选中 ' + ids.length + ' 条数据吗？', function(index){
+            deleteNews(ids, index);
+        });
+    });
+
+    // 导出数据
+    $('#exportBtn').click(function(){
+        var url = '/crawl/api/news/export?keyword=' + encodeURIComponent(currentKeyword);
+        window.location.href = url;
+    });
+
+    // 删除请求函数
+    function deleteNews(ids, index) {
+        var loading = layer.load(2);
+        $.ajax({
+            url: '/crawl/api/news/delete',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ids: ids}),
+            success: function(res){
+                layer.close(loading);
+                if(res.code === 200){
+                    layer.close(index);
+                    layer.msg('删除成功');
+                    loadData(1, currentLimit); 
+                } else {
+                    layer.msg('删除失败: ' + res.msg);
+                }
+            },
+            error: function() {
+                layer.close(loading);
+                layer.msg('请求失败', {icon: 2});
+            }
+        });
+    }
+
+    // --- Bind Rules Logic ---
+    var currentBindingSource = '';
+
+    // Load Rules for Dropdown
+    function loadRulesDropdown() {
+        $.ajax({
+            url: '/crawl/api/rules/all',
+            type: 'GET',
+            success: function(res) {
+                if(res.code === 0) {
+                    var select = $('#ruleSelect');
+                    select.empty();
+                    select.append('<option value="">请选择或搜索规则</option>');
+                    layui.each(res.data, function(index, item){
+                        select.append(new Option(item.site_name, item.id));
+                    });
+                    form.render('select');
+                }
+            }
+        });
+    }
+
+    // Load Existing Bindings
+    function loadBindings(sourceName) {
+        var tbody = $('#bindingTableBody');
+        tbody.empty();
+        
+        $.ajax({
+            url: '/crawl/api/bindings/list',
+            type: 'GET',
+            data: {source_name: sourceName},
+            success: function(res) {
+                if(res.code === 0) {
+                    if(res.data.length === 0) {
+                        tbody.append('<tr><td colspan="2" style="text-align:center;color:#999">暂无绑定规则</td></tr>');
+                    } else {
+                        layui.each(res.data, function(index, item){
+                            var tr = `
+                                <tr>
+                                    <td>${item.rule_name}</td>
+                                    <td>
+                                        <button class="layui-btn layui-btn-xs layui-btn-danger del-binding-btn" data-id="${item.id}">移除</button>
+                                    </td>
+                                </tr>
+                            `;
+                            tbody.append(tr);
+                        });
+                    }
+                }
+            }
+        });
+    }
+
+    // Open Bind Dialog
+    $(document).on('click', '.bind-rule-btn', function(e){
+        e.stopPropagation(); // Prevent row click if needed
+        var source = $(this).data('source');
+        if(!source) {
+            layer.msg('来源为空，无法绑定');
+            return;
+        }
+        currentBindingSource = source;
+        
+        // Load data
+        loadRulesDropdown();
+        loadBindings(source);
+        
+        layer.open({
+            type: 1,
+            title: '管理采集规则 - ' + source,
+            area: ['600px', '400px'],
+            content: $('#bindRuleView'),
+            shadeClose: true,
+            shade: 0,
+            zIndex: 19999999
+        });
+    });
+
+    // Add Binding
+    $('#addBindingBtn').click(function(){
+        var ruleId = $('#ruleSelect').val();
+        if(!ruleId) {
+            layer.msg('请选择规则');
+            return;
+        }
+        
+        $.ajax({
+            url: '/crawl/api/bindings/add',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                source_name: currentBindingSource,
+                rule_id: ruleId
+            }),
+            success: function(res) {
+                if(res.code === 200) {
+                    layer.msg('绑定成功');
+                    loadBindings(currentBindingSource);
+                } else {
+                    layer.msg(res.msg, {icon: 2});
+                }
+            }
+        });
+    });
+
+    // Delete Binding
+    $(document).on('click', '.del-binding-btn', function(){
+        var id = $(this).data('id');
+        $.ajax({
+            url: '/crawl/api/bindings/delete',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({id: id}),
+            success: function(res) {
+                if(res.code === 200) {
+                    loadBindings(currentBindingSource);
+                } else {
+                    layer.msg('移除失败', {icon: 2});
+                }
+            }
+        });
+    });
+
+});
+</script>
+{% endblock %}

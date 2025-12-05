@@ -1,0 +1,336 @@
+{% extends "admin/base.html" %}
+
+{% block title %}舆情数据采集{% endblock %}
+
+{% block content %}
+<div class="layui-container" style="margin-top: 20px;">
+    <div class="layui-card">
+        <div class="layui-card-header">
+            <h2>舆情数据采集</h2>
+        </div>
+        <div class="layui-card-body">
+            <form class="layui-form" action="" onsubmit="return false;">
+                <div class="layui-form-item">
+                    <label class="layui-form-label">关键词</label>
+                    <div class="layui-input-inline" style="width: 200px;">
+                        <input type="text" name="keyword" id="keyword" required lay-verify="required" placeholder="请输入采集关键词" autocomplete="off" class="layui-input">
+                    </div>
+                    <label class="layui-form-label">来源</label>
+                    <div class="layui-input-inline" style="width: 150px;">
+                         <select name="source" lay-verify="required">
+                            <option value="baidu" selected>百度新闻</option>
+                            <option value="sogou">搜狗新闻</option>
+                            <option value="toutiao" disabled>今日头条 (暂不可用)</option>
+                        </select>
+                    </div>
+                    <label class="layui-form-label">采集条数</label>
+                    <div class="layui-input-inline" style="width: 100px;">
+                        <input type="number" name="limit" id="limit" value="50" min="10" max="200" step="10" required lay-verify="required|number" placeholder="数量" autocomplete="off" class="layui-input">
+                    </div>
+                    <div class="layui-input-inline" style="width: auto; margin-left: 10px;">
+                        <button class="layui-btn layui-btn-warm" lay-submit lay-filter="search" id="searchBtn">
+                            <i class="layui-icon layui-icon-search"></i> 开始采集
+                        </button>
+                        <button class="layui-btn layui-btn-normal" id="batchSaveBtn" style="display: none;">
+                            <i class="layui-icon layui-icon-release"></i> 批量保存
+                        </button>
+                    </div>
+                    <div class="layui-input-inline" style="width: auto; margin-left: 15px; line-height: 38px;">
+                        <input type="checkbox" id="selectAll" lay-ignore style="vertical-align: middle; margin-right: 5px;">
+                        <label for="selectAll" style="vertical-align: middle; cursor: pointer;">全选</label>
+                    </div>
+                </div>
+            </form>
+
+            <!-- 进度条 -->
+            <div class="layui-progress layui-progress-big" lay-showPercent="true" lay-filter="crawlProgress" style="margin-bottom: 20px; display: none;">
+                <div class="layui-progress-bar layui-bg-blue" lay-percent="0%"></div>
+            </div>
+            <div id="progressText" style="margin-bottom: 20px; color: #666; display: none;"></div>
+
+            <!-- 结果展示区（橱窗列表） -->
+            <div class="layui-row layui-col-space15" id="newsContainer">
+                <!-- 卡片数据将在这里动态生成 -->
+            </div>
+            <!-- 分页容器 -->
+            <div id="pageDemo" style="margin-top: 20px; text-align: center; display: none;"></div>
+            <div id="emptyData" style="text-align: center; padding: 50px; color: #999; display: none;">暂无数据</div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+layui.use(['form', 'layer', 'element', 'jquery', 'laypage'], function(){
+    var form = layui.form;
+    var layer = layui.layer;
+    var element = layui.element;
+    var $ = layui.jquery;
+    var laypage = layui.laypage;
+
+    var crawledData = {}; // Store crawled data by index
+    var crawledList = []; // Store data for pagination
+    var currentPage = 1;
+    var pageSize = 10;
+
+    // 全选功能
+    $('#selectAll').change(function() {
+        var isChecked = $(this).prop('checked');
+        $('.news-checkbox').prop('checked', isChecked);
+    });
+    
+    // 渲染卡片函数
+    function renderCards(data, index) {
+        var item = data;
+        var count = index;
+        return `
+            <div class="layui-col-md3 layui-col-sm6">
+                <div class="layui-card">
+                    <div class="layui-card-header">
+                        <input type="checkbox" class="news-checkbox" value="${count}" lay-ignore style="vertical-align: middle; margin-right: 5px;">
+                        <span title="${item.source}">${item.source || '未知来源'}</span>
+                        <span style="float: right; color: #999; font-size: 12px;">${item.crawl_time || ''}</span>
+                    </div>
+                    <div class="layui-card-body" style="height: 340px; overflow: hidden; position: relative;">
+                        <div style="height: 160px; overflow: hidden; margin-bottom: 10px; background-color: #f2f2f2; display: flex; align-items: center; justify-content: center;">
+                            ${item.cover ? `<a href="${item.url}" target="_blank" style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;"><img src="${item.cover}" onerror="this.src='/static/images/default.svg'" style="max-width: 100%; max-height: 100%;"></a>` : `<img src="/static/images/default.svg" style="max-width: 100%; max-height: 100%;">`}
+                        </div>
+                        <h3 style="font-size: 16px; margin-bottom: 5px; line-height: 1.4; height: 44px; overflow: hidden;">
+                            <a href="${item.url}" target="_blank" style="color: #333;">${item.title}</a>
+                        </h3>
+                        <p style="color: #999; font-size: 12px; height: 60px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;">
+                            ${item.summary}
+                        </p>
+                        <div style="position: absolute; bottom: 10px; left: 15px; right: 15px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #eee; padding-top: 10px;">
+                            <div>
+                                <button class="layui-btn layui-btn-xs layui-btn-warm deep-crawl-btn" data-index="${count}">深度采集</button>
+                                <button class="layui-btn layui-btn-xs layui-bg-purple ai-analysis-btn" data-index="${count}">AI分析</button>
+                            </div>
+                            <span class="layui-badge layui-bg-gray status-badge" id="status-${count}">未深度采集</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    // 渲染当前页
+    function renderCurrentPage(curr) {
+        $('#newsContainer').empty();
+        var start = (curr - 1) * pageSize;
+        var end = start + pageSize;
+        var pageData = crawledList.slice(start, end);
+        
+        pageData.forEach(function(item) {
+            $('#newsContainer').append(renderCards(item.data, item.index));
+        });
+        
+        // 重新绑定全选状态
+        var selectAllChecked = $('#selectAll').prop('checked');
+        if (selectAllChecked) {
+             $('.news-checkbox').prop('checked', true);
+        }
+        form.render('checkbox');
+    }
+
+    // 监听提交
+    form.on('submit(search)', function(data){
+        var keyword = data.field.keyword;
+        var limit = parseInt(data.field.limit);
+        var source = data.field.source;
+        
+        $('#searchBtn').addClass('layui-btn-disabled').attr('disabled', true);
+        $('#batchSaveBtn').hide();
+        $('#newsContainer').empty();
+        $('#emptyData').hide();
+        $('#pageDemo').hide(); // 隐藏分页
+        $('.layui-progress').show();
+        $('#progressText').show().text('准备开始采集...');
+        element.render('progress'); // 重新渲染进度条
+        element.progress('crawlProgress', '0%');
+        $('#selectAll').prop('checked', false); // 重置全选状态
+        
+        crawledData = {}; // Reset data
+        crawledList = []; // Reset list
+        currentPage = 1;
+
+        // 使用 fetch 处理流式响应
+        fetch('/crawl/api/search', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({keyword: keyword, limit: limit, source: source})
+        }).then(response => {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let count = 0;
+
+            function processText(text) {
+                buffer += text;
+                const lines = buffer.split('\n\n');
+                buffer = lines.pop(); // 保留最后一个不完整的块
+
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        const jsonStr = line.substring(6);
+                        try {
+                            const event = JSON.parse(jsonStr);
+                            handleEvent(event);
+                        } catch (e) {
+                            console.error('Error parsing JSON:', e);
+                        }
+                    }
+                }
+            }
+
+            function handleEvent(event) {
+                if (event.type === 'progress') {
+                    $('#progressText').text(event.message);
+                } else if (event.type === 'data') {
+                    count++;
+                    var item = event.data;
+                    crawledData[count] = item; // Store data
+                    crawledList.push({index: count, data: item});
+                    
+                    // 只有在当前页范围内才渲染
+                    if (crawledList.length <= pageSize) {
+                         $('#newsContainer').append(renderCards(item, count));
+                    }
+                    
+                    // 更新进度条
+                    var percent = Math.min(100, Math.floor((count / limit) * 100));
+                    element.progress('crawlProgress', percent + '%');
+                    
+                } else if (event.type === 'error') {
+                    layer.msg(event.message, {icon: 2});
+                } else if (event.type === 'done') {
+                    element.progress('crawlProgress', '100%');
+                    $('#progressText').text('采集完成，共找到 ' + event.count + ' 条内容');
+                    if (event.count === 0) {
+                        $('#emptyData').show();
+                    } else {
+                        $('#batchSaveBtn').show();
+                        // 渲染分页
+                        $('#pageDemo').show();
+                        laypage.render({
+                            elem: 'pageDemo',
+                            count: crawledList.length,
+                            limit: pageSize,
+                            curr: 1,
+                            layout: ['count', 'prev', 'page', 'next', 'skip'],
+                            jump: function(obj, first){
+                                if(!first){
+                                    renderCurrentPage(obj.curr);
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+
+            return reader.read().then(function process({ done, value }) {
+                if (done) {
+                    $('#searchBtn').removeClass('layui-btn-disabled').attr('disabled', false);
+                    return;
+                }
+                processText(decoder.decode(value, {stream: true}));
+                return reader.read().then(process);
+            });
+
+        }).catch(err => {
+            console.error('Fetch error:', err);
+            layer.msg('请求失败', {icon: 2});
+            $('#searchBtn').removeClass('layui-btn-disabled').attr('disabled', false);
+        });
+
+        return false;
+    });
+
+    // Handle Deep Crawl Click
+    $(document).on('click', '.deep-crawl-btn', function() {
+        var btn = $(this);
+        var index = btn.data('index');
+        
+        // Get current item data
+        var item = crawledData[index];
+        if (!item) return;
+        
+        if (!item.url) {
+            layer.msg('无效的链接', {icon: 2});
+            return;
+        }
+        
+        btn.addClass('layui-btn-disabled').attr('disabled', true).text('采集...');
+        
+        $.ajax({
+            url: '/crawl/api/deep_crawl',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({url: item.url}),
+            success: function(res) {
+                if (res.code === 200) {
+                    item.content = res.data.content;
+                    item.is_deep_crawled = true;
+                    
+                    layer.msg('深度采集成功', {icon: 1});
+                    btn.hide(); // Hide button after success
+                    $('#status-' + index).removeClass('layui-bg-gray').addClass('layui-bg-green').text('已深度');
+                } else {
+                    layer.msg(res.msg, {icon: 2});
+                    btn.removeClass('layui-btn-disabled').attr('disabled', false).text('深度采集');
+                }
+            },
+            error: function() {
+                layer.msg('请求失败', {icon: 2});
+                btn.removeClass('layui-btn-disabled').attr('disabled', false).text('深度采集');
+            }
+        });
+    });
+
+    // Handle AI Analysis Click
+    $(document).on('click', '.ai-analysis-btn', function() {
+        layer.msg('AI分析功能即将上线，敬请期待！', {icon: 6});
+    });
+
+    // Handle Batch Save
+    $('#batchSaveBtn').click(function() {
+        var selectedItems = [];
+        $('.news-checkbox:checked').each(function() {
+            var index = $(this).val();
+            if (crawledData[index]) {
+                selectedItems.push(crawledData[index]);
+            }
+        });
+
+        if (selectedItems.length === 0) {
+            layer.msg('请先选择要保存的数据');
+            return;
+        }
+        
+        var loadIndex = layer.load(2);
+        
+        $.ajax({
+            url: '/crawl/api/save',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(selectedItems),
+            success: function(res) {
+                layer.close(loadIndex);
+                if (res.code === 200) {
+                    layer.msg(res.msg, {icon: 1});
+                } else {
+                    layer.msg(res.msg, {icon: 2});
+                }
+            },
+            error: function() {
+                layer.close(loadIndex);
+                layer.msg('保存失败', {icon: 2});
+            }
+        });
+    });
+});
+</script>
+{% endblock %}

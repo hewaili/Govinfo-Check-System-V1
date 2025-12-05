@@ -1,0 +1,326 @@
+{% extends "admin/base.html" %}
+
+{% block title %}采集规则库{% endblock %}
+
+{% block content %}
+<div class="layui-container" style="margin-top: 20px;">
+    <div class="layui-card">
+        <div class="layui-card-header">
+            <h2>采集规则库</h2>
+        </div>
+        <div class="layui-card-body">
+            <div style="padding-bottom: 10px;">
+                <button class="layui-btn layui-btn-normal" id="addRuleBtn">
+                    <i class="layui-icon layui-icon-add-1"></i> 新增规则
+                </button>
+                <button class="layui-btn layui-btn-danger" id="batchDelBtn">
+                    <i class="layui-icon layui-icon-delete"></i> 批量删除
+                </button>
+            </div>
+            
+            <table id="rulesTable" lay-filter="rulesTable"></table>
+        </div>
+    </div>
+</div>
+
+<!-- 编辑/新增弹窗模板 -->
+<script type="text/html" id="ruleFormTpl">
+    <div style="padding: 20px;">
+        <form class="layui-form" lay-filter="ruleForm">
+            <input type="hidden" name="id">
+            <div class="layui-form-item">
+                <label class="layui-form-label">站点名称</label>
+                <div class="layui-input-block">
+                    <input type="text" name="site_name" required lay-verify="required" placeholder="请输入站点名称" autocomplete="off" class="layui-input">
+                </div>
+            </div>
+            <div class="layui-form-item">
+                <label class="layui-form-label">域名</label>
+                <div class="layui-input-block">
+                    <input type="text" name="domain" placeholder="请输入域名 (例如: news.baidu.com)" autocomplete="off" class="layui-input">
+                </div>
+            </div>
+            <div class="layui-form-item">
+                <label class="layui-form-label">标题XPath</label>
+                <div class="layui-input-block">
+                    <input type="text" name="title_xpath" placeholder="请输入标题XPath" autocomplete="off" class="layui-input">
+                </div>
+            </div>
+            <div class="layui-form-item">
+                <label class="layui-form-label">内容XPath</label>
+                <div class="layui-input-block">
+                    <input type="text" name="content_xpath" placeholder="请输入详细内容XPath" autocomplete="off" class="layui-input">
+                </div>
+            </div>
+            <div class="layui-form-item layui-form-text">
+                <label class="layui-form-label">Headers</label>
+                <div class="layui-input-block">
+                    <textarea name="headers" placeholder="支持 JSON / Python Dict / Raw Headers 格式" class="layui-textarea" style="height: 150px; font-family: monospace;"></textarea>
+                </div>
+            </div>
+            <div class="layui-form-item" style="text-align: right;">
+                <button class="layui-btn" lay-submit lay-filter="saveRule">保存</button>
+                <button type="button" class="layui-btn layui-btn-primary" id="cancelBtn">取消</button>
+            </div>
+        </form>
+    </div>
+</script>
+
+<script type="text/html" id="tableToolbar">
+    <a class="layui-btn layui-btn-xs" lay-event="edit">编辑</a>
+    <a class="layui-btn layui-btn-danger layui-btn-xs" lay-event="del">删除</a>
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+layui.use(['table', 'form', 'layer', 'jquery'], function(){
+    var table = layui.table;
+    var form = layui.form;
+    var layer = layui.layer;
+    var $ = layui.jquery;
+    
+    // 渲染表格
+    table.render({
+        elem: '#rulesTable',
+        url: '/crawl/api/rules/list',
+        page: true,
+        cols: [[
+            {type: 'checkbox', fixed: 'left'},
+            {field: 'id', title: 'ID', width: 80, sort: true},
+            {field: 'site_name', title: '站点名称', width: 150},
+            {field: 'domain', title: '域名', width: 200},
+            {field: 'title_xpath', title: '标题XPath', minWidth: 150},
+            {field: 'content_xpath', title: '内容XPath', minWidth: 150},
+            {field: 'created_at', title: '创建时间', width: 180, sort: true},
+            {fixed: 'right', title: '操作', toolbar: '#tableToolbar', width: 150}
+        ]]
+    });
+    
+    var layerIndex;
+    
+    // 打开弹窗
+    function openModal(title, data) {
+        layerIndex = layer.open({
+            type: 1,
+            title: title,
+            area: ['600px', '550px'],
+            shadeClose: true, // 点击遮罩关闭
+            content: $('#ruleFormTpl').html(),
+            zIndex: layer.zIndex, // 重点1：层级
+            success: function(layero, index){
+                layer.setTop(layero); // 重点2：置顶
+                
+                // 渲染表单
+                form.render(null, 'ruleForm');
+                
+                // 填充数据
+                if (data) {
+                    form.val('ruleForm', data);
+                }
+                
+                // 绑定取消按钮
+                layero.find('#cancelBtn').on('click', function(){
+                    layer.close(index);
+                });
+            }
+        });
+    }
+    
+    // 新增按钮
+    $('#addRuleBtn').click(function(){
+        openModal('新增规则');
+    });
+    
+    // 批量删除
+    $('#batchDelBtn').click(function(){
+        var checkStatus = table.checkStatus('rulesTable');
+        var data = checkStatus.data;
+        
+        if(data.length === 0){
+            layer.msg('请选择要删除的数据');
+            return;
+        }
+        
+        layer.confirm('真的删除选中的 ' + data.length + ' 条规则吗？', function(index){
+            var ids = data.map(function(item){return item.id;});
+            deleteRules(ids, index);
+        });
+    });
+    
+    // 监听工具条
+    table.on('tool(rulesTable)', function(obj){
+        var data = obj.data;
+        if(obj.event === 'del'){
+            layer.confirm('真的删除行么', function(index){
+                deleteRules([data.id], index);
+            });
+        } else if(obj.event === 'edit'){
+            openModal('编辑规则', data);
+        }
+    });
+    
+    // 删除逻辑
+    function deleteRules(ids, index) {
+        $.ajax({
+            url: '/crawl/api/rules/delete',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ids: ids}),
+            success: function(res){
+                if(res.code === 200){
+                    layer.close(index);
+                    layer.msg('删除成功');
+                    table.reload('rulesTable');
+                } else {
+                    layer.msg(res.msg, {icon: 2});
+                }
+            },
+            error: function(){
+                layer.msg('请求失败', {icon: 2});
+            }
+        });
+    }
+    
+    // 提交表单
+    form.on('submit(saveRule)', function(data){
+        var field = data.field;
+        var url = field.id ? '/crawl/api/rules/update' : '/crawl/api/rules/add';
+        
+        // 智能处理 Headers 格式 (支持 JSON, Python Dict, Raw Headers)
+        if (field.headers) {
+            var headersStr = field.headers.trim();
+            var validHeaders = null;
+            
+            if (headersStr) {
+                // 1. 尝试标准 JSON
+                try {
+                    validHeaders = JSON.parse(headersStr);
+                } catch(e) {
+                    // 2. 尝试 Python Dict (简单替换单引号为双引号)
+                    try {
+                        var jsonStr = headersStr.replace(/'/g, '"');
+                        validHeaders = JSON.parse(jsonStr);
+                    } catch(e2) {
+                        // 3. 尝试 Raw Headers (User-Agent: xxx)
+                        var lines = headersStr.split('\n');
+                        var obj = {};
+                        var isRaw = false;
+                        
+                        for(var i=0; i<lines.length; i++) {
+                            var line = lines[i].trim();
+                            if(!line) continue;
+                            
+                            // 简单判断是否包含冒号
+                            var parts = line.split(':');
+                            if(parts.length >= 2) {
+                                var key = parts[0].trim();
+                                var val = parts.slice(1).join(':').trim();
+                                
+                                // 去除值可能包含的引号
+                                if((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                                    val = val.substring(1, val.length-1);
+                                }
+                                
+                                obj[key] = val;
+                                isRaw = true;
+                            }
+                        }
+                        
+                        if(isRaw && Object.keys(obj).length > 0) {
+                            validHeaders = obj;
+                        }
+                    }
+                }
+                
+                if (validHeaders) {
+                    // 4. 数据清洗与修复 (Fix Split Cookies, Empty Values, Default UA)
+                    var cleanHeaders = {};
+                    var cookieParts = [];
+                    
+                    // 提取现有 Cookie
+                    if (validHeaders['Cookie']) {
+                        cookieParts.push(validHeaders['Cookie']);
+                        delete validHeaders['Cookie'];
+                    }
+                    
+                    // 遍历所有 Key 进行清洗
+                    for (var key in validHeaders) {
+                        var val = validHeaders[key];
+                        
+                        // 检测：Key 是否看起来像是被错误分割的 Cookie 片段？
+                        // 特征：Key 包含 "=" 且长度较长 (大于30)，或者包含常见的 Cookie 关键词
+                        if (key.length > 30 && key.includes('=') && (key.includes('BIDUPSID') || key.includes('BAIDUID') || key.includes(';'))) {
+                            // 修复逻辑：将 Key 和 Value 重新拼接，并归入 Cookie
+                            // 假设原来的分隔符是 ":" (导致被解析为 Key:Value)
+                            var restoredPart = key + ":" + val;
+                            cookieParts.push(restoredPart);
+                        } else {
+                            // 正常 Header
+                            // 只有当 Value 不为空时才保留 (除非用户明确想要空 Header，但在这种乱码修复场景下，去空更安全)
+                            if (val && typeof val === 'string' && val.trim() !== "") {
+                                cleanHeaders[key] = val;
+                            }
+                        }
+                    }
+                    
+                    // 重组 Cookie
+                    if (cookieParts.length > 0) {
+                        // 如果有多个片段，尝试用 "; " 连接，或者如果它们看起来是同一串乱码，直接拼接？
+                        // 用户提供的案例是 Key="Part1", Value="Part2"。拼接后是 Part1:Part2。
+                        // 多个独立的 Cookie 片段通常不会被解析成多个 Key，除非它们在源文本中换行了。
+                        // 这里简单地用 "; " 连接所有识别出的 Cookie 部分
+                        cleanHeaders['Cookie'] = cookieParts.join(''); 
+                        // 注意：如果 cookieParts[0] 已经是完整的一串，join('') 没问题。
+                        // 如果是多个独立 cookie，应该用 '; '。
+                        // 但针对用户具体的 Case (Key="...BAIDUID=...", Value="FG=1..."), 简单的拼接 (Key + ":" + Value) 已经是一个完整的 Cookie 串了。
+                        // 如果之前有 'Cookie': '' (空)，它被放入 cookieParts[0]。
+                        // 所以我们要过滤掉空的 cookieParts。
+                        
+                        var validCookieParts = cookieParts.filter(function(p){ return p && p.trim() !== ""; });
+                        if (validCookieParts.length > 0) {
+                            // 针对用户案例，我们其实只有一个 "Broken Key" 加上可能的 "Original Cookie"。
+                            // 这种情况下直接拼接最安全。
+                             cleanHeaders['Cookie'] = validCookieParts.join('; ');
+                        }
+                    }
+                    
+                    // 检查 User-Agent，如果缺失则补充默认
+                    if (!cleanHeaders['User-Agent']) {
+                        cleanHeaders['User-Agent'] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+                    }
+                    
+                    validHeaders = cleanHeaders;
+
+                    // 重新格式化为标准 JSON 字符串
+                    field.headers = JSON.stringify(validHeaders, null, 2);
+                } else {
+                    layer.msg('Headers 格式无法识别，请检查输入', {icon: 2});
+                    return false;
+                }
+            }
+        }
+        
+        $.ajax({
+            url: url,
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(field),
+            success: function(res){
+                if(res.code === 200){
+                    layer.close(layerIndex);
+                    layer.msg('保存成功');
+                    table.reload('rulesTable');
+                } else {
+                    layer.msg(res.msg, {icon: 2});
+                }
+            },
+            error: function(){
+                layer.msg('请求失败', {icon: 2});
+            }
+        });
+        return false;
+    });
+});
+</script>
+{% endblock %}
